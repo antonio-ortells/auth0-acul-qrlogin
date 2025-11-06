@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "qr": "^0.5.2",
+    "qrcode": "^1.5.4"
+  }
+}

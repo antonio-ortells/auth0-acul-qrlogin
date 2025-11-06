@@ -1,0 +1,79 @@
+/**
+ * Executes a custom login flow to authenticate a user based on a provided JWT.
+ * * @param {string} email - The identifier (username/email) passed from the client (Claims.email).
+ * @param {string} password - The JWT token (from Project Alef) used as the password.
+ * @param {function} callback - Callback function (error, user).
+ */
+function login(email, password, callback) {
+  // Auth0 Custom Database Login Script
+  const jwt = require('jsonwebtoken');
+
+  // 1. Configuration (Retrieved from Connection Settings/Secrets)
+  const sharedSecret = configuration.SHARED_SYMMETRIC_SECRET;
+  
+  // NOTE: This should match the 'iss' claim added in Project Alef's JWTs
+  const validIssuer = 'https://self-jwt-signer.com'; 
+
+  // Basic check to see if the password is a JWT (contains dots)
+  if (typeof password !== 'string' || password.split('.').length !== 3) {
+    return callback(new Error("Invalid login format. Expected a JWT token."));
+  }
+
+  // Ensure secret is available
+  if (!sharedSecret) {
+    console.error("Configuration Error: SHARED_SYMMETRIC_SECRET is missing.");
+    return callback(new Error("Authentication service is misconfigured."));
+  }
+
+  try {
+    // 2. Verification (Symmetric HS256)
+    // Synchronous verification is preferred here for simplicity in a DB script
+    const decodedPayload = jwt.verify(
+      password,
+      sharedSecret,
+      {
+        algorithms: ['HS256'],
+        issuer: validIssuer,
+        // The 'sub' and 'exp' claims are verified automatically by jsonwebtoken
+      }
+    );
+
+    // 3. Claim Validation (Email Check)
+    const tokenEmail = decodedPayload.email;
+
+    if (!tokenEmail || tokenEmail.toLowerCase() !== email.toLowerCase()) {
+      // The email claim inside the JWT MUST match the identifier sent to the login endpoint
+      return callback(new Error("Token validation failed: Email mismatch or missing 'email' claim."));
+    }
+
+    // 4. Success: Return the user profile
+    // Auth0 needs a unique user_id. We use the 'sub' claim from the token, 
+    // or fallback to the email if 'sub' is missing.
+    const userId = decodedPayload.sub || email;
+
+    console.log(`Successfully validated JWT for user: ${userId}`);
+
+    // Return the authenticated user profile
+    callback(null, {
+      user_id: userId,
+      email: email,
+      email_verified: true,
+      // Pass token claims to Auth0 for inclusion in the final ID Token (optional)
+      // user_metadata: { source_claims: decodedPayload } 
+    });
+
+  } catch (err) {
+    // 5. Failure: JWT Invalid
+    let errorMessage = "Token authentication failed.";
+
+    if (err.name === 'TokenExpiredError') {
+      errorMessage = "Token is expired. Please generate a new QR code.";
+    } else if (err.name === 'JsonWebTokenError') {
+      errorMessage = `Token signature invalid. Source: ${err.message}`;
+    }
+
+    // Log the error for debugging, but return a general error to the user.
+    console.error(`JWT Login Failure (${email}): ${err.message}`);
+    callback(new Error(errorMessage));
+  }
+}

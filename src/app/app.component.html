@@ -1,0 +1,13 @@
+<div class="container">
+  <h1>QR Code Login (ACUL)</h1>
+  
+  <div id="scanner-view">
+    <video #videoElement class="video-scanner" autoplay playsinline></video>
+    
+    <div id="status-message">
+      {{ status }}
+    </div>
+  </div>
+  
+  <canvas #canvasElement style="display: none;"></canvas>
+</div>

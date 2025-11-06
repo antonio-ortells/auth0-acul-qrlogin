@@ -1,0 +1,91 @@
+/***
+ * This code for symmetric crypto - for Asymmetric it is similar but works with a jwks
+ */
+const { jwtVerify, importJWK, importSPKI } = require("jose");
+const validIssuer = "https://self-jwt-signer.com"; 
+
+/**
+* Handler to be executed while executing a custom token exchange request
+* @param {Event} event - Details about the incoming token exchange request.
+* @param {CustomTokenExchangeAPI} api - Methods and utilities to define token exchange process.
+*/
+exports.onExecuteCustomTokenExchange = async (event, api) => {
+  console.log("--- START TOKEN EXCHANGE ---");
+  console.log(event);
+  
+  // 1. Retrieve the SHARED_SYMMETRIC_SECRET from the Actions Secrets configuration.
+  const sharedSecret = event.secrets.SHARED_SYMMETRIC_SECRET;
+
+  if (!sharedSecret) {
+      console.error("Configuration Error: SHARED_SYMMETRIC_SECRET is missing.");
+      api.access.rejectInvalidSubjectToken("Server configuration error: Missing symmetric key.");
+      return;
+  }
+
+  const { isValid, payload } = await validateToken(
+    event.transaction.subject_token,
+    sharedSecret
+  );
+
+  if (!isValid) {
+    // Mark the subject token as invalid and fail the transaction.
+    api.access.rejectInvalidSubjectToken("Invalid subject_token");
+  } else {
+    // --- Authentication Logic ---
+    const subjectUserId = 'auth0|'+payload.sub || payload.subjectUserId; // Use 'sub' or a custom claim
+
+    if (!subjectUserId) {
+        console.error("Payload missing required user ID claim (sub or subjectUserId).");
+        api.access.rejectInvalidSubjectToken("Invalid user identifier in token.");
+        return;
+    }
+
+    // Set the user in the current request as authenticated.
+    api.authentication.setUserById(subjectUserId);
+    console.log(`Successfully authenticated user with ID: ${subjectUserId}`);
+
+    // ... (Your optional user update logic goes here) ...
+  }
+
+  console.log("--- END TOKEN EXCHANGE ---");
+  return;
+};
+
+
+/**
+ * Validates the subject token using the shared symmetric secret (HS256).
+ * * FIX: The function signature now correctly expects two arguments.
+ * @param {string} subjectToken - The JWT captured from the QR code.
+ * @param {string} sharedSecret - The symmetric key from Action Secrets.
+ * @returns {Promise<{isValid: boolean, payload?: any}>}
+ */
+async function validateToken(subjectToken, sharedSecret) {
+  try {
+    // 1. Convert the symmetric key string into a format jose can use (Uint8Array)
+    const key = new TextEncoder().encode(sharedSecret);
+
+    // 2. Verify the token using the symmetric key
+    const { payload } = await jwtVerify(
+      subjectToken,
+      key,
+      {
+        issuer: validIssuer,
+      },
+    );
+
+    console.log("Token validation successful. Payload:", payload);
+    return { isValid: true, payload };
+  } catch (/** @type {any} */ error) {
+    console.log("Token validation failed:", error.message);
+    
+    if (error.code === 'ERR_JWT_EXPIRED') {
+        console.log("Reason: Token is expired.");
+    } else if (error.code === 'ERR_JWS_INVALID') {
+        console.log("Reason: Signature mismatch (Wrong secret or token tampered).");
+    } else if (error.code === 'ERR_JWT_INVALID_ISSUER') {
+        console.log("Reason: Issuer claim mismatch.");
+    }
+    
+    return { isValid: false };
+  }
+}
